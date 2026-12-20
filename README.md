@@ -12,6 +12,8 @@
 
 `wslc` 目前没有 `--device`，镜像会在容器内创建 `/dev/net/tun`。Docker 请额外传入 `--device /dev/net/tun`。镜像内已包含 `tini`，不必依赖运行时的 `--init`。
 
+Windows 上如果 Git 把脚本检出成 CRLF，旧镜像启动时可能出现 `tini` 报 `exec /usr/local/sbin/start-openvpn failed: No such file or directory`。请重新构建镜像；当前构建会把脚本规范成 LF。
+
 ## 准备公钥
 
 `-v` 挂载的是宿主机上的**公钥文件路径**。

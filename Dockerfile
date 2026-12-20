@@ -10,7 +10,13 @@ RUN apk upgrade --no-cache \
 
 COPY sshd_jump.conf /etc/ssh/sshd_config.d/00-jump.conf
 COPY start-openvpn update-vpn-dns /usr/local/sbin/
-RUN chmod 0644 /etc/ssh/sshd_config.d/00-jump.conf \
+# Strip CR so a Windows CRLF checkout still produces runnable scripts.
+# Without this, "#!/bin/sh\r" makes exec fail with ENOENT under tini.
+RUN sed -i 's/\r$//' \
+        /usr/local/sbin/start-openvpn \
+        /usr/local/sbin/update-vpn-dns \
+        /etc/ssh/sshd_config.d/00-jump.conf \
+    && chmod 0644 /etc/ssh/sshd_config.d/00-jump.conf \
     && chmod 0755 /usr/local/sbin/start-openvpn /usr/local/sbin/update-vpn-dns
 
 # tini is PID 1 so sshd zombies are reaped and signals reach OpenVPN.
