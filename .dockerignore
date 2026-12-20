@@ -1,0 +1,22 @@
+.git
+.gitignore
+.gitattributes
+.dockerignore
+README.md
+LICENSE
+
+# Never send VPN profiles, certs, or local keys into the build context
+config/
+downloads/
+ssh-host-keys/
+*.ovpn
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+authorized_keys
+*.pub

@@ -4,29 +4,144 @@ set -efu
 resolver=/etc/resolv.conf
 original=/run/openvpn-original-resolv.conf
 
-case "$script_type" in
+is_ip_address() {
+    addr=$1
+    case "$addr" in
+        '' | *[!0-9A-Fa-f:.]*) return 1 ;;
+        *[0-9A-Fa-f]*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+is_dns_name() {
+    name=$1
+    case "$name" in
+        '' | .* | *. | *..* | *[!A-Za-z0-9.-]*) return 1 ;;
+    esac
+
+    oldifs=$IFS
+    IFS=.
+    # Intentional word splitting on dots; noglob is already enabled via set -f.
+    # shellcheck disable=SC2086
+    set -- $name
+    IFS=$oldifs
+
+    for label in "$@"; do
+        case "$label" in
+            '' | -* | *-) return 1 ;;
+        esac
+        if [ "${#label}" -gt 63 ]; then
+            return 1
+        fi
+    done
+
+    if [ "${#name}" -gt 253 ]; then
+        return 1
+    fi
+    return 0
+}
+
+append_unique_domain() {
+    domain=$1
+    case " $search_domains " in
+        *" $domain "*) ;;
+        *) search_domains="${search_domains:+$search_domains }$domain" ;;
+    esac
+}
+
+save_original_resolv() {
+    # Keep the first snapshot so a second "up" cannot replace it with VPN DNS.
+    if [ ! -f "$original" ]; then
+        cp "$resolver" "$original"
+    fi
+}
+
+write_resolver() {
+    tmp=$(mktemp)
+    keep_nameservers=$1
+    keep_search=$2
+
+    if [ -f "$original" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                nameserver[[:space:]]* | nameserver)
+                    if [ "$keep_nameservers" = yes ]; then
+                        printf '%s\n' "$line" >> "$tmp"
+                    fi
+                    ;;
+                search[[:space:]]* | search | domain[[:space:]]* | domain)
+                    if [ "$keep_search" = yes ]; then
+                        printf '%s\n' "$line" >> "$tmp"
+                    fi
+                    ;;
+                *)
+                    printf '%s\n' "$line" >> "$tmp"
+                    ;;
+            esac
+        done < "$original"
+    fi
+
+    if [ "$keep_search" = no ] && [ -n "$search_domains" ]; then
+        printf 'search %s\n' "$search_domains" >> "$tmp"
+    fi
+
+    if [ "$keep_nameservers" = no ]; then
+        printf '%s\n' "$nameserver_lines" >> "$tmp"
+    fi
+
+    cat "$tmp" > "$resolver"
+    rm -f "$tmp"
+}
+
+case "${script_type:-}" in
     up)
         index=1
-        nameservers=''
+        nameserver_lines=''
+        search_domains=''
+
         while option=$(printenv "foreign_option_$index"); do
+            # Intentional word splitting of "dhcp-option DNS <addr>"; noglob is on.
+            # shellcheck disable=SC2086
             set -- $option
-            if [ "$#" -eq 3 ] && [ "$1" = dhcp-option ] && [ "$2" = DNS ]; then
-                case "$3" in
-                    *[!0-9a-fA-F.:]*) ;;
-                    *) nameservers="$nameservers\nnameserver $3" ;;
+            if [ "$#" -eq 3 ] && [ "$1" = dhcp-option ]; then
+                case "$2" in
+                    DNS)
+                        if is_ip_address "$3"; then
+                            nameserver_lines="${nameserver_lines}nameserver $3
+"
+                        fi
+                        ;;
+                    DOMAIN | DOMAIN-SEARCH)
+                        if is_dns_name "$3"; then
+                            append_unique_domain "$3"
+                        fi
+                        ;;
                 esac
             fi
             index=$((index + 1))
         done
-        if [ -n "$nameservers" ]; then
-            cp "$resolver" "$original"
-            printf '%b\n' "${nameservers#\\n}" > "$resolver"
+
+        # Trim the trailing newline introduced while collecting nameservers.
+        nameserver_lines=${nameserver_lines%"
+"}
+
+        if [ -n "$nameserver_lines" ] || [ -n "$search_domains" ]; then
+            save_original_resolv
+            keep_nameservers=yes
+            keep_search=yes
+            if [ -n "$nameserver_lines" ]; then
+                keep_nameservers=no
+            fi
+            if [ -n "$search_domains" ]; then
+                keep_search=no
+            fi
+            write_resolver "$keep_nameservers" "$keep_search"
         fi
         ;;
     down)
         if [ -f "$original" ]; then
             cat "$original" > "$resolver"
-            rm "$original"
+            rm -f "$original"
         fi
         ;;
 esac

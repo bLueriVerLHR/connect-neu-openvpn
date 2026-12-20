@@ -1,0 +1,11 @@
+# Keep Linux container files on LF even when Git checks out with
+# core.autocrlf=true on Windows. A CR on the shebang makes the kernel look
+# for "/bin/sh\r" and exec fails with ENOENT.
+* text=auto eol=lf
+
+Dockerfile text eol=lf
+start-openvpn text eol=lf
+update-vpn-dns text eol=lf
+sshd_jump.conf text eol=lf
+*.conf text eol=lf
+*.md text eol=lf
