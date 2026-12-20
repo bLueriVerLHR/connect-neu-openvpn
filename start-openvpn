@@ -2,12 +2,12 @@
 set -eu
 
 usage() {
-    echo "用法: start-openvpn <ovpn配置文件路径>" >&2
-    echo "示例: start-openvpn /vpn/stuVPN.ovpn" >&2
+    echo "Usage: start-openvpn <ovpn-config-path>" >&2
+    echo "Example: start-openvpn /vpn/stuVPN.ovpn" >&2
 }
 
 die() {
-    echo "错误: $*" >&2
+    echo "Error: $*" >&2
     exit 1
 }
 
@@ -46,52 +46,52 @@ install_authorized_keys() {
     dest=$dest_dir/authorized_keys
 
     if [ ! -e "$src" ]; then
-        die "未找到 $src。请把宿主机 SSH 公钥文件绑定挂载到该路径，例如 -v \"\$HOME/.ssh/id_ed25519.pub:/mnt/authorized_keys:ro\"。"
+        die "Missing $src. Bind-mount the host SSH public key file to that path, for example: -v \"\$HOME/.ssh/id_ed25519.pub:/mnt/authorized_keys:ro\"."
     fi
     if [ ! -f "$src" ]; then
-        die "$src 不是普通文件。若宿主机路径不存在，容器运行时可能自动创建了目录；请改为挂载 .pub 公钥文件。"
+        die "$src is not a regular file. If the host path does not exist, the container runtime may have created a directory; mount a .pub public key file instead."
     fi
     if [ ! -s "$src" ]; then
-        die "$src 为空，无法启用 SSH 登录。"
+        die "$src is empty, so SSH login cannot be enabled."
     fi
 
     mkdir -p "$dest_dir"
     chmod 700 "$dest_dir"
-    # Windows 生成的公钥常见 CRLF；去掉 CR 后再写入。
+    # Windows-generated public keys often use CRLF; strip CR before writing.
     tr -d '\r' < "$src" > "$dest"
     chmod 600 "$dest"
     chown -R root:root "$dest_dir"
 
     if [ ! -s "$dest" ]; then
-        die "处理后的 $dest 为空，请检查公钥文件内容。"
+        die "Processed $dest is empty; check the public key file contents."
     fi
 }
 
 ensure_tun_device() {
     if [ ! -c /dev/net/tun ]; then
         mkdir -p /dev/net
-        # wslc 目前没有 --device，只能在容器内创建节点。
-        # Docker 仍建议同时传入 --device /dev/net/tun。
+        # wslc currently has no --device flag, so create the node in-container.
+        # Docker should still pass --device /dev/net/tun.
         if ! mknod -m 600 /dev/net/tun c 10 200; then
-            die "无法创建 /dev/net/tun。Docker 请添加 --device /dev/net/tun 与 --cap-add=NET_ADMIN；wslc 请使用 --cap-add=NET_ADMIN（WSL 3.0.5+）。"
+            die "Unable to create /dev/net/tun. For Docker, add --device /dev/net/tun and --cap-add=NET_ADMIN; for wslc, use --cap-add=NET_ADMIN (WSL 3.0.5+)."
         fi
     fi
 
     if [ ! -c /dev/net/tun ]; then
-        die "/dev/net/tun 不可用。Docker 请添加 --device /dev/net/tun；wslc 依赖容器内 mknod，并需要 --cap-add=NET_ADMIN。"
+        die "/dev/net/tun is unavailable. For Docker, add --device /dev/net/tun; wslc relies on in-container mknod and --cap-add=NET_ADMIN."
     fi
 }
 
 if [ "$#" -lt 1 ] || [ -z "${1:-}" ]; then
     usage
-    die "缺少 OpenVPN 配置文件路径参数。"
+    die "Missing OpenVPN configuration file path argument."
 fi
 
 ovpn_config=$1
 shift
 
 if [ ! -f "$ovpn_config" ]; then
-    die "找不到 OpenVPN 配置文件: $ovpn_config"
+    die "OpenVPN configuration file not found: $ovpn_config"
 fi
 
 install_authorized_keys

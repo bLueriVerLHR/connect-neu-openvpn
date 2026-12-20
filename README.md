@@ -2,7 +2,7 @@
 
 该仓库使用大学官方提供的 OpenVPN 配置文件，在容器内建立校园网连接，并把容器当作 SSH 跳板。宿主机可以继续使用自己的网络环境，同时通过 SSH / VS Code Remote-SSH 访问校内设备。
 
-容器内 `sshd` 已启用 `AllowTcpForwarding yes`，因此 `ProxyJump` 和 VS Code Remote-SSH 可以正常转发。
+容器内 `sshd` 已启用 `AllowTcpForwarding yes`，因此 `ProxyJump` 和 VS Code Remote-SSH 可以正常转发。镜像基于 Alpine 3.25.1，并关闭密码登录，以避开 Alpine/OpenSSH 的 `*sshole`（CVE-2026-123158）风险。
 
 ## 前置条件
 
