@@ -25,3 +25,4 @@ wslc run -it --rm --name student-openvpn `
 ```
 
 这里使用的是 wsl container，可以使用 docker 替换。
+参数里，至少需要给容器提供 tty 环境，保证可以交互输入账号密码，以及后续可能的二次验证码。
