@@ -35,17 +35,17 @@ Get-Content "$env:USERPROFILE/.ssh/id_ed25519.pub"
 ### wslc
 
 ```powershell
-wslc build -t wslc-openvpn:sshd .
+wslc build -t neuvpn:sshd .
 
 # ./config 存放学校提供的 OpenVPN 配置
 # /vpn/stuVPN.ovpn 对应学生 VPN 配置文件
 # 公钥请挂载 .pub 文件路径；Windows 下的 CRLF 会在容器内自动去掉
-wslc run -it --rm --name student-openvpn `
+wslc run -it --rm --name stuvpn `
   --cap-add=NET_ADMIN `
   -p 127.0.0.1:7822:22 `
   -v "./config:/vpn:ro" `
   -v "$env:USERPROFILE/.ssh/id_ed25519.pub:/mnt/authorized_keys:ro" `
-  wslc-openvpn:sshd /vpn/stuVPN.ovpn
+  neuvpn:sshd /vpn/stuVPN.ovpn
 ```
 
 `wslc` 在省略主机地址时默认只绑定 `127.0.0.1`。这里仍显式写出 `127.0.0.1`，避免 SSH 端口暴露到局域网。
@@ -53,15 +53,15 @@ wslc run -it --rm --name student-openvpn `
 ### Docker
 
 ```bash
-docker build -t wslc-openvpn:sshd .
+docker build -t neuvpn:sshd .
 
-docker run -it --rm --name student-openvpn \
+docker run -it --rm --name stuvpn \
   --cap-add=NET_ADMIN \
   --device /dev/net/tun \
   -p 127.0.0.1:7822:22 \
   -v "./config:/vpn:ro" \
   -v "$HOME/.ssh/id_ed25519.pub:/mnt/authorized_keys:ro" \
-  wslc-openvpn:sshd /vpn/stuVPN.ovpn
+  neuvpn:sshd /vpn/stuVPN.ovpn
 ```
 
 Docker 默认会把 `-p 7822:22` 发布到 `0.0.0.0`，所以必须写成 `127.0.0.1:7822:22`。
