@@ -1,0 +1,32 @@
+#!/bin/sh
+set -efu
+
+resolver=/etc/resolv.conf
+original=/run/openvpn-original-resolv.conf
+
+case "$script_type" in
+    up)
+        index=1
+        nameservers=''
+        while option=$(printenv "foreign_option_$index"); do
+            set -- $option
+            if [ "$#" -eq 3 ] && [ "$1" = dhcp-option ] && [ "$2" = DNS ]; then
+                case "$3" in
+                    *[!0-9a-fA-F.:]*) ;;
+                    *) nameservers="$nameservers\nnameserver $3" ;;
+                esac
+            fi
+            index=$((index + 1))
+        done
+        if [ -n "$nameservers" ]; then
+            cp "$resolver" "$original"
+            printf '%b\n' "${nameservers#\\n}" > "$resolver"
+        fi
+        ;;
+    down)
+        if [ -f "$original" ]; then
+            cat "$original" > "$resolver"
+            rm "$original"
+        fi
+        ;;
+esac
