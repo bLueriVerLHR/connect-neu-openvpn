@@ -1,34 +1,109 @@
 #!/bin/sh
 set -eu
 
+usage() {
+    echo "用法: start-openvpn <ovpn配置文件路径>" >&2
+    echo "示例: start-openvpn /vpn/stuVPN.ovpn" >&2
+}
+
+die() {
+    echo "错误: $*" >&2
+    exit 1
+}
+
+ensure_sshd_jump_config() {
+    dropin_dir=/etc/ssh/sshd_config.d
+    dropin=$dropin_dir/00-jump.conf
+
+    mkdir -p "$dropin_dir"
+
+    # Alpine's sshd_config Includes this directory before later directives.
+    # sshd keeps the first value of each keyword, so the drop-in wins over
+    # the packaged "AllowTcpForwarding no".
+    if ! grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
+        tmp=$(mktemp)
+        {
+            echo 'Include /etc/ssh/sshd_config.d/*.conf'
+            cat /etc/ssh/sshd_config
+        } > "$tmp"
+        cat "$tmp" > /etc/ssh/sshd_config
+        rm -f "$tmp"
+    fi
+
+    cat > "$dropin" << 'EOF'
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowTcpForwarding yes
+EOF
+    chmod 644 "$dropin"
+}
+
+install_authorized_keys() {
+    src=/mnt/authorized_keys
+    dest_dir=/root/.ssh
+    dest=$dest_dir/authorized_keys
+
+    if [ ! -e "$src" ]; then
+        die "未找到 $src。请把宿主机 SSH 公钥文件绑定挂载到该路径，例如 -v \"\$HOME/.ssh/id_ed25519.pub:/mnt/authorized_keys:ro\"。"
+    fi
+    if [ ! -f "$src" ]; then
+        die "$src 不是普通文件。若宿主机路径不存在，容器运行时可能自动创建了目录；请改为挂载 .pub 公钥文件。"
+    fi
+    if [ ! -s "$src" ]; then
+        die "$src 为空，无法启用 SSH 登录。"
+    fi
+
+    mkdir -p "$dest_dir"
+    chmod 700 "$dest_dir"
+    # Windows 生成的公钥常见 CRLF；去掉 CR 后再写入。
+    tr -d '\r' < "$src" > "$dest"
+    chmod 600 "$dest"
+    chown -R root:root "$dest_dir"
+
+    if [ ! -s "$dest" ]; then
+        die "处理后的 $dest 为空，请检查公钥文件内容。"
+    fi
+}
+
+ensure_tun_device() {
+    if [ ! -c /dev/net/tun ]; then
+        mkdir -p /dev/net
+        # wslc 目前没有 --device，只能在容器内创建节点。
+        # Docker 仍建议同时传入 --device /dev/net/tun。
+        if ! mknod -m 600 /dev/net/tun c 10 200; then
+            die "无法创建 /dev/net/tun。Docker 请添加 --device /dev/net/tun 与 --cap-add=NET_ADMIN；wslc 请使用 --cap-add=NET_ADMIN（WSL 3.0.5+）。"
+        fi
+    fi
+
+    if [ ! -c /dev/net/tun ]; then
+        die "/dev/net/tun 不可用。Docker 请添加 --device /dev/net/tun；wslc 依赖容器内 mknod，并需要 --cap-add=NET_ADMIN。"
+    fi
+}
+
+if [ "$#" -lt 1 ] || [ -z "${1:-}" ]; then
+    usage
+    die "缺少 OpenVPN 配置文件路径参数。"
+fi
+
+ovpn_config=$1
+shift
+
+if [ ! -f "$ovpn_config" ]; then
+    die "找不到 OpenVPN 配置文件: $ovpn_config"
+fi
+
+install_authorized_keys
+ensure_tun_device
+ensure_sshd_jump_config
+
 ssh-keygen -A
+mkdir -p /run/sshd
 
-sed -i 's/#PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
-sed -i 's/#PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
-sed -i 's/#PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
-sed -i 's/#AllowTcpForwarding.*/AllowTcpForwarding yes/' /etc/ssh/sshd_config
-sed -i 's/AllowTcpForwarding no/AllowTcpForwarding yes/' /etc/ssh/sshd_config
-echo 'AllowTcpForwarding yes' >> /etc/ssh/sshd_config
-
-if [ ! -c /dev/net/tun ]; then
-    mkdir -p /dev/net
-    mknod -m 600 /dev/net/tun c 10 200
-fi
-
-if [ -f /mnt/authorized_keys ]; then
-    mkdir -p /root/.ssh
-    touch /root/.ssh/authorized_keys
-    chmod 700 /root/.ssh
-    chmod 600 /root/.ssh/authorized_keys
-    chown -R root:root /root/.ssh
-    cat /mnt/authorized_keys > /root/.ssh/authorized_keys
-fi
-
-# Restore the container's original DNS after an unclean shutdown.
-script_type=down update-vpn-dns
-
+/usr/sbin/sshd -t
 /usr/sbin/sshd
 
-exec openvpn --config "$1" --disable-dco --auth-nocache \
+exec openvpn --config "$ovpn_config" --disable-dco --auth-nocache \
     --script-security 2 --up /usr/local/sbin/update-vpn-dns \
-    --down /usr/local/sbin/update-vpn-dns
+    --down /usr/local/sbin/update-vpn-dns "$@"

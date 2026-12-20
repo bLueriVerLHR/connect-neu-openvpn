@@ -1,0 +1,26 @@
+# Campus VPN profiles, certificates, and credentials
+config/
+*.ovpn
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Optional host-side file exchange directory
+downloads/
+
+# Optional persisted container SSH host keys
+ssh-host-keys/
+
+# Local SSH keys
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+authorized_keys
+*.pub
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*~
